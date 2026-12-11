@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-11
+
 ### Fixed
 
 - WorkBuddy credits read again after the desktop app moved its sign-in. 5.13.0 migrated the credential to `~/.workbuddy/auth` and **left the old file in place** — its migration marker records `"result":"copied"`, not `"moved"` — so the store kept reading a frozen copy whose tokens the upstream had already revoked, and reported a working account as invalid. The migrated layout is now the first candidate and the legacy path stays as the fallback for installs that never upgraded; a legacy file that still exists is not evidence the account is alive, so the directory's presence, not the file's, is what decides. (#132)
