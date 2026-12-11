@@ -170,6 +170,7 @@ Last updated: 2026-11-25
 - **自动刷新间隔可配置**：设置页提供固定档位与「关闭」，改动立即生效、重启后保留；需要先定下限与限流影响。(#111)
 - **菜单栏面板密度策略**：面板最多显示 5 个供应商（含英雄区），Home 用眼睛开关选择谁进面板；可见的排在 Console 上方、隐藏的自动下沉。(#116)
 - **文案命名约定（chore）**：`LocalizedStrings` 的后缀语义目前不统一（`Label` 用了 3 次、含义各不相同），定一条可执行的约定；不改变任何显示字符串。(#127)
+- **WorkBuddy 读取链修复**：桌面端 5.13.0 把登录文件迁到 `~/.workbuddy/auth` 却保留旧文件（迁移标记为 `"result":"copied"`），只读旧路径会拿到一份已吊销的凭据；计费网关同时开始校验 `User-Agent`，缺失时回 `403 code 10085`。两处都在同一条读取链上，缺一不可。(#132)
 
 面板密度这条还留了两个待确认：英雄区能否被隐藏、跨分区能否拖拽——开工前先拍。另外，折叠不得让积分行脱离额度行，否则它与纯余额行同形（见 #116 边界条件第 10 条）。
 
@@ -352,6 +353,7 @@ The refresh interval and panel density this version originally planned are both 
 - **Configurable refresh interval**: Settings offers fixed steps plus Off; changes take effect immediately and survive a relaunch. The lower bound and rate-limit impact have to be settled first. (#111)
 - **Menu bar panel density**: the panel shows at most five providers including the hero; Home gains an eye toggle for who appears there, visible providers sort to the top and hidden ones sink. (#116)
 - **Copy naming convention (chore)**: `LocalizedStrings` suffixes are inconsistent (three different meanings behind `Label`), so the guide needs one rule; no displayed string changes. (#127)
+- **WorkBuddy read-path fix**: desktop 5.13.0 moved the sign-in to `~/.workbuddy/auth` but kept the old file (its migration marker says `"result":"copied"`), so reading only the legacy path returns a revoked credential; the billing gateway also began checking `User-Agent` and answers `403 code 10085` without it. Both sit on the same read path and neither alone restores the provider. (#132)
 
 The density work still has two open decisions: whether the hero can be hidden, and whether cards can be dragged across the two groups. Collapsing must also keep a credit row with its quota rows — on its own it is indistinguishable from a plain balance row (see #116 boundary item 10).
 

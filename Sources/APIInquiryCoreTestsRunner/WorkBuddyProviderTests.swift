@@ -13,6 +13,8 @@ enum WorkBuddyProviderTests {
         packageClassificationTests(using: harness)
         credentialParsingTests(using: harness)
         credentialForwardingTests(using: harness)
+        credentialLayoutTests(using: harness)
+        appVersionTests(using: harness)
         decoderTests(using: harness)
         storeDecryptionTests(using: harness)
         creditFormattingTests(using: harness)
@@ -239,6 +241,116 @@ enum WorkBuddyProviderTests {
         )
         try? writable.saveCredential("saved", forAccount: WorkBuddyCredentialStore.defaultWorkBuddyAccount)
         harness.expectTrue(true, "saving does not throw for the workbuddy account")
+    }
+
+    // MARK: - Credential layout (#132)
+
+    /// 5.13.0 moved the desktop sign-in to `~/.workbuddy/auth` and **left the old file
+    /// behind**: its migration marker records `"result":"copied"`, not `"moved"`.
+    ///
+    /// So the legacy directory keeps answering "yes, I have a file" with a frozen copy
+    /// whose token the upstream has already revoked, and a reader that asks "does the
+    /// file exist?" picks the dead one. The directory's own existence is what decides:
+    /// once the migrated layout is there, the legacy copy is history.
+    private static func credentialLayoutTests(using harness: TestHarness) {
+        let root = makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let migrated = root.appendingPathComponent("migrated")
+        let legacy = root.appendingPathComponent("legacy")
+
+        harness.expectEqual(
+            WorkBuddyCredentialStore.resolveAuthDirectory(
+                candidates: [migrated, legacy],
+                directoryExists: { _ in true }
+            ),
+            migrated,
+            "the migrated layout wins even though the legacy directory is still present"
+        )
+        harness.expectEqual(
+            WorkBuddyCredentialStore.resolveAuthDirectory(
+                candidates: [migrated, legacy],
+                directoryExists: { $0 == legacy.path }
+            ),
+            legacy,
+            "a pre-5.13 install keeps reading its own directory"
+        )
+        harness.expectEqual(
+            WorkBuddyCredentialStore.resolveAuthDirectory(
+                candidates: [migrated, legacy],
+                directoryExists: { _ in false }
+            ),
+            migrated,
+            "with neither present the modern location is still the one to point at"
+        )
+
+        // The candidate order is the whole contract: newest layout first.
+        harness.expectEqual(
+            WorkBuddyCredentialStore.defaultAuthRelativePaths.first,
+            [".workbuddy", "auth"],
+            "the 5.13.0 layout is the first candidate"
+        )
+        harness.expectTrue(
+            WorkBuddyCredentialStore.defaultAuthRelativePaths.contains(
+                ["Library", "Application Support", "CodeBuddyExtension", "Data", "Public", "auth"]
+            ),
+            "the legacy layout remains a fallback"
+        )
+    }
+
+    // MARK: - Client identity (#132)
+
+    /// The billing edge refuses a request that does not identify as the WorkBuddy
+    /// client: a healthy credential answers `403 {"code":10085,"msg":"请求不合法"}` on
+    /// bare headers and `200` the moment `User-Agent: WorkBuddy/<anything>` is present.
+    /// The version itself is not checked (measured: `WorkBuddy/abc` and a bare
+    /// `WorkBuddy` are both accepted), so the installed app's real version is used
+    /// wherever it can be read.
+    private static func appVersionTests(using harness: TestHarness) {
+        let root = makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let bundle = root.appendingPathComponent("WorkBuddy.app")
+        let contents = bundle.appendingPathComponent("Contents")
+        try? FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        ([
+            "CFBundleIdentifier": WorkBuddyCredentialStore.workBuddyBundleIdentifier,
+            "CFBundleExecutable": "Electron",
+            "CFBundleShortVersionString": "5.13.1"
+        ] as NSDictionary).write(
+            to: contents.appendingPathComponent("Info.plist"),
+            atomically: true
+        )
+
+        harness.expectEqual(
+            WorkBuddyCredentialStore.installedAppVersion(inBundles: [bundle.path]), "5.13.1",
+            "the app version is read from the installed bundle"
+        )
+        harness.expectEqual(
+            WorkBuddyCredentialStore.installedAppVersion(
+                inBundles: [root.appendingPathComponent("absent.app").path]
+            ),
+            nil,
+            "an absent app yields no version"
+        )
+
+        // A bundle that is not WorkBuddy must not be adopted — the same guard that keeps
+        // `locateAppExecutable` from launching another Electron app by mistake.
+        let stranger = root.appendingPathComponent("Stranger.app/Contents")
+        try? FileManager.default.createDirectory(at: stranger, withIntermediateDirectories: true)
+        ([
+            "CFBundleIdentifier": "com.example.other",
+            "CFBundleShortVersionString": "9.9"
+        ] as NSDictionary).write(
+            to: stranger.appendingPathComponent("Info.plist"),
+            atomically: true
+        )
+        harness.expectEqual(
+            WorkBuddyCredentialStore.installedAppVersion(
+                inBundles: [root.appendingPathComponent("Stranger.app").path]
+            ),
+            nil,
+            "another app's bundle is not adopted"
+        )
     }
 
     // MARK: - Decoder
@@ -505,6 +617,16 @@ enum WorkBuddyProviderTests {
         harness.expectEqual(
             request?.value(forHTTPHeaderField: "X-Domain"), "www.workbuddy.cn",
             "the domain is sent"
+        )
+
+        // The billing edge gate-checks the caller's product identity (#132). Without it a
+        // perfectly healthy credential answers `403 {"code":10085,"msg":"请求不合法"}`,
+        // which reads as "your sign-in is broken" and sends the user to re-login for
+        // nothing. Only the shape is asserted here — the version is not what the gate
+        // looks at, and pinning it would make the suite fail on a WorkBuddy upgrade.
+        harness.expectTrue(
+            (request?.value(forHTTPHeaderField: "User-Agent") ?? "").hasPrefix("WorkBuddy/"),
+            "the billing call identifies as the WorkBuddy client"
         )
 
         // The package window must reach the client's own absurd horizon. A narrower,
