@@ -6,9 +6,9 @@ Last updated: 2026-11-25
 
 ### 当前状态
 
-- 最新已发布版本：`v0.4.4`
+- 最新已发布版本：`v0.4.5`
 - 当前主线能力：DeepSeek 余额查询（含赠送余额）、智谱 GLM Coding Plan 用量查询、Codex/ChatGPT 会话额度查询（任一窗口归零时回落显示积分）、OpenCode 用量查询与本地配置入口、WorkBuddy 积分查询（国内版，套餐与赠送分列并各自带刷新/到期时间）、菜单栏面板每种数字各有精度规则（积分取整、金额一位小数、百分比整数）、Console Home 原始 Credits 余额展示、Codex 手动重置额度展示与明细页、多供应商菜单栏展示、余额与配额供应商统一三列对齐、系统时区自适应时间展示、克制的 UI 微交互与可访问性补充、Console 首页一键刷新（含 Codex 手动重置额度）、供应商卡片拖拽排序（顺序持久化、贴边自动滚动）、质量修复与 CI 基线、双语安装窗口与 DMG 打包发布。
-- 下一计划版本：`v0.4.5`，聚焦 Console 收尾（刷新间隔可配置）与菜单栏面板密度；再往后 `v0.5.0` 聚焦分发体验（自动更新、安装与卸载流程）。
+- 下一计划版本：`v0.4.6`，聚焦 Console 收尾（刷新间隔可配置）与菜单栏面板密度；再往后 `v0.5.0` 聚焦分发体验（自动更新、安装与卸载流程）。
 
 ### v0.3.2：中文本地化与语言切换
 
@@ -165,12 +165,20 @@ Last updated: 2026-11-25
 
 本版本原计划还包含刷新间隔与面板密度；两者都是独立的大功能，已移到 v0.4.5，让这个版本的内容与编号相符。
 
-### v0.4.5：Console 收尾与面板密度（计划中）
+### v0.4.5：WorkBuddy 读取链修复（已发布）
+
+目标：WorkBuddy 桌面端更新之后，积分重新读得出来。这是一个**修复版**，原计划的功能继续顺延。
+
+- **凭据搬家**：桌面端 5.13.0 把登录文件迁到 `~/.workbuddy/auth` 却保留旧文件（迁移标记为 `"result":"copied"`），只读旧路径会拿到一份已吊销的凭据，正常账号被报成无效。迁移后的目录成为首选，旧路径保留给未升级的安装；判定依据是**目录**在不在，不是文件在不在——迁移后两份文件都在，文件存在性区分不出死活。(#132)
+- **客户端身份**：计费网关开始校验 `User-Agent`，缺失时对健康凭据回 `403 code 10085`。UA 是唯一硬性新增项，其余客户端头逐个加减都没有影响，因此只加这一个。(#132)
+
+本版本不含新功能。原计划的刷新间隔、面板密度与文案约定都移到 v0.4.6。
+
+### v0.4.6：Console 收尾与面板密度（计划中）
 
 - **自动刷新间隔可配置**：设置页提供固定档位与「关闭」，改动立即生效、重启后保留；需要先定下限与限流影响。(#111)
 - **菜单栏面板密度策略**：面板最多显示 5 个供应商（含英雄区），Home 用眼睛开关选择谁进面板；可见的排在 Console 上方、隐藏的自动下沉。(#116)
 - **文案命名约定（chore）**：`LocalizedStrings` 的后缀语义目前不统一（`Label` 用了 3 次、含义各不相同），定一条可执行的约定；不改变任何显示字符串。(#127)
-- **WorkBuddy 读取链修复**：桌面端 5.13.0 把登录文件迁到 `~/.workbuddy/auth` 却保留旧文件（迁移标记为 `"result":"copied"`），只读旧路径会拿到一份已吊销的凭据；计费网关同时开始校验 `User-Agent`，缺失时回 `403 code 10085`。两处都在同一条读取链上，缺一不可。(#132)
 
 面板密度这条还留了两个待确认：英雄区能否被隐藏、跨分区能否拖拽——开工前先拍。另外，折叠不得让积分行脱离额度行，否则它与纯余额行同形（见 #116 边界条件第 10 条）。
 
@@ -189,9 +197,9 @@ Last updated: 2026-11-25
 
 ### Current Status
 
-- Latest released version: `v0.4.4`
+- Latest released version: `v0.4.5`
 - Current mainline capabilities: DeepSeek balance checks, Zhipu GLM Coding Plan usage checks, Codex/ChatGPT session quota checks (falling back to credits when either window is drained), OpenCode usage checks with a local config entry, WorkBuddy credit checks (CN region, with plan and granted credits separated and dated), one precision rule per kind of number in the menu bar panel (whole credits, one decimal for money, whole percentages), raw Credits balance display on Console Home, Codex manual reset credit display and details, multi-provider menu bar display, Console management, system-time-zone-aware time display, detail-panel quota health colors, restrained UI microinteractions and accessibility polish, one-tap refresh from Console Home (including the Codex manual-reset credits), drag-to-reorder provider cards with a persisted order and edge auto-scroll, quality fixes with a CI baseline, and a two-language install window with DMG release packaging.
-- Next planned version: `v0.4.5`, focused on Console polish (a configurable refresh interval) and menu bar panel density; `v0.5.0` follows with distribution experience (automatic updates, install and uninstall flows).
+- Next planned version: `v0.4.6`, focused on Console polish (a configurable refresh interval) and menu bar panel density; `v0.5.0` follows with distribution experience (automatic updates, install and uninstall flows).
 
 ### v0.3.2: Chinese Localization and Language Switching
 
@@ -348,12 +356,20 @@ Goal: every number in the panel should say what it is. A credit's precision, its
 
 The refresh interval and panel density this version originally planned are both sizeable features of their own; they moved to v0.4.5 so the version's contents match its number.
 
-### v0.4.5: Console Polish and Panel Density (Planned)
+### v0.4.5: WorkBuddy Read-Path Fix (Shipped)
+
+Goal: WorkBuddy credits read again after the desktop app updated. This is a **fix release**; the features it was originally scoped for keep their place in the queue.
+
+- **The credential moved**: desktop 5.13.0 relocated the sign-in to `~/.workbuddy/auth` but kept the old file (its migration marker says `"result":"copied"`), so reading only the legacy path returned a revoked credential and a healthy account was reported as invalid. The migrated directory is now the first candidate and the legacy path stays for installs that never upgraded; the test is whether the **directory** exists, not the file — after a migration both files exist, so file presence cannot tell the live one from the dead one. (#132)
+- **Client identity**: the billing gateway began checking `User-Agent` and answers `403 code 10085` for a healthy credential that omits it. That header is the only mandatory addition — every other client header was added and removed alone with no effect, so only this one is sent. (#132)
+
+This version ships no new features. The refresh interval, panel density and copy-convention work all moved to v0.4.6.
+
+### v0.4.6: Console Polish and Panel Density (Planned)
 
 - **Configurable refresh interval**: Settings offers fixed steps plus Off; changes take effect immediately and survive a relaunch. The lower bound and rate-limit impact have to be settled first. (#111)
 - **Menu bar panel density**: the panel shows at most five providers including the hero; Home gains an eye toggle for who appears there, visible providers sort to the top and hidden ones sink. (#116)
 - **Copy naming convention (chore)**: `LocalizedStrings` suffixes are inconsistent (three different meanings behind `Label`), so the guide needs one rule; no displayed string changes. (#127)
-- **WorkBuddy read-path fix**: desktop 5.13.0 moved the sign-in to `~/.workbuddy/auth` but kept the old file (its migration marker says `"result":"copied"`), so reading only the legacy path returns a revoked credential; the billing gateway also began checking `User-Agent` and answers `403 code 10085` without it. Both sit on the same read path and neither alone restores the provider. (#132)
 
 The density work still has two open decisions: whether the hero can be hidden, and whether cards can be dragged across the two groups. Collapsing must also keep a credit row with its quota rows — on its own it is indistinguishable from a plain balance row (see #116 boundary item 10).
 
