@@ -2,26 +2,50 @@ import Foundation
 
 /// Reads the WorkBuddy desktop app's sign-in, so the Console needs no manual copy/paste.
 ///
-/// WorkBuddy keeps its credential at
-/// `~/Library/Application Support/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info`.
-/// Since 5.6.0 the token fields are encrypted at rest, so reading the file is only half
-/// the job: `WorkBuddyCredentialDecoder` opens them by asking the installed app for its
-/// key. The file is **never** written back — the credential belongs to the desktop app,
-/// and v0.4.1 does not refresh it.
+/// WorkBuddy keeps its credential in one of two places depending on its own version —
+/// see `defaultAuthRelativePaths`. Since 5.6.0 the token fields are encrypted at rest, so
+/// reading the file is only half the job: `WorkBuddyCredentialDecoder` opens them by
+/// asking the installed app for its key. The file is **never** written back — the
+/// credential belongs to the desktop app, and v0.4.1 does not refresh it.
 ///
 /// The provider receives a JSON document rather than a bare token, because the billing
 /// call needs the account id and domain alongside it.
 public final class WorkBuddyCredentialStore: CredentialStore, LocalConfigurationProviding {
     public static let defaultWorkBuddyAccount = "workbuddy-credential"
 
-    /// The desktop app's auth directory, relative to the user's home.
-    public static let defaultAuthRelativePath = [
-        "Library", "Application Support", "CodeBuddyExtension", "Data", "Public", "auth"
+    /// Every directory the desktop app has kept its sign-in in, newest layout first.
+    ///
+    /// **5.13.0 moved the file** to `~/.workbuddy/auth` and left the legacy one in place:
+    /// the migration marker it writes records `"result":"copied"`, not `"moved"`. That
+    /// single word is why this became a bug — a reader that only asks "does the file
+    /// exist?" still finds the legacy path populated and silently reads a **frozen**
+    /// credential whose tokens the upstream has since revoked. Measured on a real machine
+    /// (2026-12-11): the legacy file had stopped at its last pre-migration refresh while
+    /// the migrated one was minutes old, and only the migrated token answered the billing
+    /// endpoint.
+    ///
+    /// So the order here is not a preference, it is the fix: the migrated layout has to
+    /// be consulted first, and a pre-5.13 install simply never has that directory, which
+    /// is what keeps it working.
+    public static let defaultAuthRelativePaths = [
+        [".workbuddy", "auth"],
+        ["Library", "Application Support", "CodeBuddyExtension", "Data", "Public", "auth"]
     ]
 
     /// The live auth file's basename. The app also leaves timestamped backups beside it;
     /// those hold *older* sign-ins, so only the live name is read.
     public static let defaultAuthFileName = "workbuddy-desktop.info"
+
+    /// The bundle identifier both the CN and the international app ship under. Checked
+    /// before a bundle is used for its key or its version.
+    public static let workBuddyBundleIdentifier = "com.tencent.workbuddy.mac"
+
+    /// Where the desktop app can be installed. Both bundles ship a binary called
+    /// `Electron`, so the name is always read from the bundle rather than assumed.
+    public static let defaultAppBundlePaths = [
+        "/Applications/WorkBuddy.app",
+        NSHomeDirectory() + "/Applications/WorkBuddy.app"
+    ]
 
     private let delegate: CredentialStore
     private let workBuddyAccount: String
@@ -56,9 +80,37 @@ public final class WorkBuddyCredentialStore: CredentialStore, LocalConfiguration
     }
 
     public static func defaultAuthDirectoryURL() -> URL {
-        defaultAuthRelativePath.reduce(FileManager.default.homeDirectoryForCurrentUser) {
-            $0.appendingPathComponent($1)
+        resolveAuthDirectory(
+            candidates: authDirectoryCandidates(),
+            directoryExists: { FileManager.default.fileExists(atPath: $0) }
+        )
+    }
+
+    /// Every candidate directory, expanded against the user's home, in preference order.
+    public static func authDirectoryCandidates() -> [URL] {
+        defaultAuthRelativePaths.map { components in
+            components.reduce(FileManager.default.homeDirectoryForCurrentUser) {
+                $0.appendingPathComponent($1)
+            }
         }
+    }
+
+    /// Pick the directory the sign-in is read from.
+    ///
+    /// The test is the **directory**, not the file inside it, and that is deliberate.
+    /// After the 5.13.0 migration both files exist, so "does the file exist?" answers
+    /// `true` for the dead copy as well and cannot choose between them. The migrated
+    /// directory's presence is the one signal that means "this install has moved on";
+    /// once it is there the legacy copy is history, whether or not the new directory
+    /// currently holds a sign-in (a signed-out 5.13 user should read as signed out, not
+    /// as the unrelated account that legacy file still names).
+    ///
+    /// Exposed for tests: the ordering is the entire contract, and it needs no disk.
+    public static func resolveAuthDirectory(
+        candidates: [URL],
+        directoryExists: (String) -> Bool
+    ) -> URL {
+        candidates.first { directoryExists($0.path) } ?? candidates[0]
     }
 
     public func credential(forAccount account: String) throws -> String? {
@@ -234,22 +286,51 @@ public final class WorkBuddyCredentialStore: CredentialStore, LocalConfiguration
     /// instead of assembled from the app name, and the bundle's identifier is checked
     /// first so another Electron app is never launched by mistake.
     public static func locateAppExecutable() -> String? {
-        let bundles = [
-            "/Applications/WorkBuddy.app",
-            NSHomeDirectory() + "/Applications/WorkBuddy.app"
-        ]
+        guard let found = installedAppBundle(inBundles: defaultAppBundlePaths),
+              let executable = found.plist["CFBundleExecutable"] as? String,
+              !executable.isEmpty else {
+            return nil
+        }
+        let path = URL(fileURLWithPath: found.bundlePath)
+            .appendingPathComponent("Contents/MacOS")
+            .appendingPathComponent(executable)
+            .path
+        return FileManager.default.isExecutableFile(atPath: path) ? path : nil
+    }
+
+    /// The installed desktop app's marketing version, or nil when it cannot be read.
+    ///
+    /// The billing gateway began refusing requests that do not identify as the WorkBuddy
+    /// client (#132), and the honest product string is the version of the very build that
+    /// wrote the credential we are reading. The gate only looks for the product name —
+    /// measured: `WorkBuddy/abc`, a bare `WorkBuddy`, and a three-versions-old number all
+    /// answer 200 — so this number never has to be "current" to keep working; it is
+    /// reported because sending a made-up value would be a lie in every log upstream.
+    public static func installedAppVersion() -> String? {
+        installedAppVersion(inBundles: defaultAppBundlePaths)
+    }
+
+    /// Same, against explicit bundle paths. Exposed for tests.
+    public static func installedAppVersion(inBundles bundles: [String]) -> String? {
+        guard let found = installedAppBundle(inBundles: bundles),
+              let version = found.plist["CFBundleShortVersionString"] as? String else {
+            return nil
+        }
+        let trimmed = version.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// The first bundle that really is WorkBuddy, plus its parsed `Info.plist`.
+    ///
+    /// Both public lookups above go through here so there is exactly one answer to "which
+    /// bundle is ours": the identifier check is the guard that keeps a stranger's Electron
+    /// app from being launched for its key or credited for its version.
+    static func installedAppBundle(inBundles bundles: [String]) -> (bundlePath: String, plist: [String: Any])? {
         for bundle in bundles {
             let plistURL = URL(fileURLWithPath: bundle).appendingPathComponent("Contents/Info.plist")
             guard let plist = NSDictionary(contentsOf: plistURL) as? [String: Any] else { continue }
-            guard (plist["CFBundleIdentifier"] as? String) == "com.tencent.workbuddy.mac" else { continue }
-            guard let executable = plist["CFBundleExecutable"] as? String, !executable.isEmpty else { continue }
-            let path = URL(fileURLWithPath: bundle)
-                .appendingPathComponent("Contents/MacOS")
-                .appendingPathComponent(executable)
-                .path
-            if FileManager.default.isExecutableFile(atPath: path) {
-                return path
-            }
+            guard (plist["CFBundleIdentifier"] as? String) == workBuddyBundleIdentifier else { continue }
+            return (bundle, plist)
         }
         return nil
     }

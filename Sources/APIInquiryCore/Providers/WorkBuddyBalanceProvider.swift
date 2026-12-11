@@ -25,6 +25,32 @@ public final class WorkBuddyBalanceProvider: BalanceProvider {
     /// renders this as a localised unit rather than a currency symbol.
     public static let creditCurrency = "CREDITS"
 
+    /// The product name the billing gateway's client check looks for.
+    ///
+    /// The billing edge started refusing requests that do not identify as the WorkBuddy
+    /// client (#132). A **healthy** credential answers
+    /// `403 {"code":10085,"msg":"请求不合法，如有疑问请联系客服"}` with the four headers
+    /// this provider used to send, and `200` the instant a `WorkBuddy/…` user agent is
+    /// added — measured 2026-12-11 on two accounts and both CN hosts. Every other header
+    /// the desktop client sends (`Origin`, `Referer`, `X-CodeBuddy-Request`,
+    /// `Accept-Language`, the attribution triple, derived device ids) was added and
+    /// removed one at a time and changed nothing, so only this one is sent: extra headers
+    /// would be variables nobody measured a reason for.
+    public static let clientProductName = "WorkBuddy"
+
+    /// Used only when the installed app's version cannot be read.
+    ///
+    /// The gate does not compare versions — `WorkBuddy/abc` and a bare `WorkBuddy` both
+    /// answer 200 — so this value cannot go stale in a way that breaks the call. It
+    /// exists so the header is never absent, and names the build it was verified against.
+    public static let fallbackAppVersion = "5.13.1"
+
+    /// The `User-Agent` this provider sends, shaped like the desktop client's own.
+    public var userAgent: String {
+        let version = WorkBuddyCredentialStore.installedAppVersion() ?? Self.fallbackAppVersion
+        return "\(Self.clientProductName)/\(version)"
+    }
+
     public let id: ProviderID = .workbuddy
 
     private let httpClient: HTTPClient
@@ -48,6 +74,9 @@ public final class WorkBuddyBalanceProvider: BalanceProvider {
         request.setValue("Bearer \(credential.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // The gateway's client check (#132). Without it a working credential is answered
+        // with `403 code 10085 请求不合法`, which the UI can only report as a failed read.
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         if !credential.userID.isEmpty {
             request.setValue(credential.userID, forHTTPHeaderField: "X-User-Id")
         }
